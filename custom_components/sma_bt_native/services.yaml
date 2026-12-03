@@ -1,0 +1,33 @@
+read_archive:
+  fields:
+    date:
+      required: true
+      selector:
+        date:
+    resolution:
+      required: true
+      default: month
+      selector:
+        select:
+          options:
+            - day
+            - month
+import_history:
+  fields:
+    start_date:
+      required: true
+      default: "2010-12-01"
+      selector:
+        date:
+    dry_run:
+      required: true
+      default: true
+      selector:
+        boolean:
+    days:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 3650
+          mode: box

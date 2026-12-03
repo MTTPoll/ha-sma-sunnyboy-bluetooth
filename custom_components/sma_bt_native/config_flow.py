@@ -5,6 +5,11 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .bluetooth import normalize_mac
 from .const import (
@@ -58,8 +63,11 @@ class SMABluetoothNativeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             address = normalize_mac(user_input[CONF_BT_ADDRESS])
+            password = user_input[CONF_PASSWORD]
             if not _valid_mac(address):
                 errors[CONF_BT_ADDRESS] = "invalid_bt_address"
+            elif not password.isascii() or not 1 <= len(password) <= 12:
+                errors[CONF_PASSWORD] = "invalid_password"
             else:
                 await self.async_set_unique_id(address)
                 self._abort_if_unique_id_configured()
@@ -73,7 +81,9 @@ class SMABluetoothNativeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         schema = vol.Schema(
             {
                 vol.Required(CONF_BT_ADDRESS): str,
-                vol.Required(CONF_PASSWORD): str,
+                vol.Required(CONF_PASSWORD): TextSelector(
+                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                ),
                 **_interval_schema(),
             }
         )

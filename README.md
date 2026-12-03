@@ -187,6 +187,15 @@ The integration will automatically detect:
 * Efficiency
 * Bluetooth Signal Strength
 * SMA Status
+* MPPT1/MPPT2 Voltage and Current
+* Grid Voltage, Grid Current, AC Power L1
+* Max AC Power
+* Device Status and Grid Relay
+
+### Actions
+
+* `sma_bt_native.read_archive`: reads the yield history stored in the inverter (`resolution: day` or `month`). It only returns the data and imports nothing.
+* `sma_bt_native.import_history`: fills the long-term statistics of SMA Energy Total and SMA AC Power from the inverter archive (hourly where 5 minute values exist, daily before that). It writes missing hours and hours where Home Assistant was behind the inverter. It is a dry run by default. Make a backup first. `days: 7` limits it to recent gaps.
 
 ### Binary Sensors
 
@@ -382,6 +391,15 @@ Integration
 * Wirkungsgrad
 * Bluetooth-Signalstärke
 * SMA Status
+* MPPT1/MPPT2 Spannung und Strom
+* Netzspannung, Netzstrom, AC-Leistung L1
+* Maximale AC-Leistung
+* Gerätestatus und Netzrelais
+
+### Aktionen
+
+* `sma_bt_native.read_archive`: liest die im Wechselrichter gespeicherte Ertragshistorie (`resolution: day` oder `month`). Die Daten werden nur zurückgegeben, nicht importiert.
+* `sma_bt_native.import_history`: füllt die Langzeitstatistik von SMA Energy Total und SMA AC Power aus dem Wechselrichter-Archiv (stündlich, wo 5-Minuten-Werte vorhanden sind, davor täglich). Geschrieben werden fehlende Stunden und Stunden, in denen Home Assistant hinter dem Wechselrichter lag. Standardmäßig nur ein Probelauf. Vorher ein Backup anlegen. `days: 7` beschränkt auf aktuelle Lücken.
 
 ### Binärsensoren
 

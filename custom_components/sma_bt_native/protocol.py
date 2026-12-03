@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import socket
+import threading
 from dataclasses import dataclass
 
 from .const import (
@@ -16,6 +17,16 @@ from .const import (
     SENSOR_MPPT2_POWER,
     SENSOR_DC_TOTAL_POWER,
     SENSOR_GRID_FREQUENCY,
+    SENSOR_MPPT1_VOLTAGE,
+    SENSOR_MPPT2_VOLTAGE,
+    SENSOR_MPPT1_CURRENT,
+    SENSOR_MPPT2_CURRENT,
+    SENSOR_GRID_VOLTAGE,
+    SENSOR_GRID_CURRENT,
+    SENSOR_AC_POWER_L1,
+    SENSOR_MAX_AC_POWER,
+    SENSOR_DEVICE_STATUS,
+    SENSOR_GRID_RELAY,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,6 +34,93 @@ _LOGGER = logging.getLogger(__name__)
 
 class SMAError(Exception):
     pass
+
+
+class SMAResponseError(SMAError):
+    """The inverter answered, but with an error code."""
+
+    def __init__(self, code: int):
+        super().__init__(f"SMA error 0x{code:x}")
+        self.code = code
+
+
+DEVICE_STATUS_TAGS = {35: "Fault", 303: "Off", 307: "OK", 455: "Warning"}
+GRID_RELAY_TAGS = {51: "Closed", 311: "Open"}
+
+# Optional spot values: (command subtype, first LRI, last LRI,
+# {(lri, class or None): (sensor, divisor or status tag table)})
+EXTENDED_QUERIES = (
+    (
+        0x5380,
+        0x00451F00,
+        0x004521FF,
+        {
+            (0x00451F00, 1): (SENSOR_MPPT1_VOLTAGE, 100),
+            (0x00451F00, 2): (SENSOR_MPPT2_VOLTAGE, 100),
+            (0x00452100, 1): (SENSOR_MPPT1_CURRENT, 1000),
+            (0x00452100, 2): (SENSOR_MPPT2_CURRENT, 1000),
+        },
+    ),
+    (
+        0x5100,
+        0x00464800,
+        0x004655FF,
+        {
+            (0x00464800, None): (SENSOR_GRID_VOLTAGE, 100),
+            # Firmware dependent: current is reported under one of two LRIs.
+            (0x00465000, None): (SENSOR_GRID_CURRENT, 1000),
+            (0x00465300, None): (SENSOR_GRID_CURRENT, 1000),
+        },
+    ),
+    (0x5100, 0x00464000, 0x004640FF, {(0x00464000, None): (SENSOR_AC_POWER_L1, 1)}),
+    (0x5100, 0x00411E00, 0x004120FF, {(0x00411E00, None): (SENSOR_MAX_AC_POWER, 1)}),
+    (
+        0x5180,
+        0x00214800,
+        0x002148FF,
+        {(0x00214800, None): (SENSOR_DEVICE_STATUS, DEVICE_STATUS_TAGS)},
+    ),
+    (
+        0x5180,
+        0x00416400,
+        0x004164FF,
+        {(0x00416400, None): (SENSOR_GRID_RELAY, GRID_RELAY_TAGS)},
+    ),
+)
+
+ARCHIVE_DAY = 0x7000
+ARCHIVE_MONTH = 0x7020
+
+
+def split_records(extra: bytes, count: int) -> list[bytes]:
+    """Split a response into its records, using the record count of the header."""
+    if count <= 0 or len(extra) < count * 12 or len(extra) % count:
+        raise SMAError(f"Unexpected record layout: len={len(extra)} count={count}")
+    size = len(extra) // count
+    return [bytes(extra[i : i + size]) for i in range(0, len(extra), size)]
+
+
+def selected_status_tag(record: bytes) -> int | None:
+    """Return the selected tag of a status record."""
+    for off in range(8, len(record) - 3, 4):
+        attribute = u32(record[off : off + 4])
+        tag = attribute & 0x00FFFFFF
+        if tag == 0xFFFFFE:
+            break
+        if attribute >> 24 == 1:
+            return tag
+    return None
+
+
+def parse_archive(extra: bytes) -> list[tuple[int, int]]:
+    """Parse 12 byte archive records into (timestamp, total Wh)."""
+    records = []
+    for i in range(0, len(extra) - 11, 12):
+        timestamp = u32(extra[i : i + 4])
+        total_wh = u64(extra[i + 4 : i + 12])
+        if timestamp and total_wh not in (0xFFFFFFFFFFFFFFFF, 0x8000000000000000):
+            records.append((timestamp, total_wh))
+    return records
 
 
 def b16(v):
@@ -47,6 +145,12 @@ def u64(b):
 
 def mac_bytes(mac):
     return bytes(int(x, 16) for x in mac.split(":"))[::-1]
+
+
+def encode_password(password: str) -> bytes:
+    """Encode the user password for the SMA login (12 bytes, ASCII)."""
+    pw = password.encode("ascii")[:12].ljust(12, b"\x00")
+    return bytes((c + 0x88) & 0xFF for c in pw)
 
 
 def crc16(data):
@@ -207,6 +311,8 @@ class SMABluetoothClient:
         self.sock = None
         self.tag = 0
         self._logged_in = False
+        # Polling and archive reads share one RFCOMM session.
+        self._lock = threading.RLock()
 
     def _next_tag(self):
         self.tag += 1
@@ -404,9 +510,7 @@ class SMABluetoothClient:
             self._recv(1024)
 
     def _login(self):
-        pw = self.password.encode("ascii")
-        pw += b"\x00" * (12 - len(pw))
-        pw = bytes(((c + 0x88) % 0xFF) for c in pw)
+        pw = encode_password(self.password)
 
         extra = b"\xaa\xaa\xbb\xbb" + b"\x00\x00\x00\x00" + pw
         tag = self._next_tag()
@@ -535,6 +639,118 @@ class SMABluetoothClient:
         # _decode_6560 only uses pkt[18:], so the original outer-frame header
         # can be kept while replacing the payload with the combined PPP bytes.
         return bytearray(pkt[:18]) + combined_ppp
+
+    def _recv_ppp_frame(self) -> bytearray:
+        """Read one PPP frame, which may span several RFCOMM frames."""
+        buffer = None
+
+        for _ in range(32):
+            frame = self._recv(4096)
+
+            if buffer is None:
+                # Skip frames that do not start an SMA data packet.
+                if bytes(frame[18:23]) != b"\x7e\xff\x03\x60\x65":
+                    continue
+                buffer = bytearray(frame)
+            else:
+                buffer += frame[18:]
+
+            if len(buffer) > 23 and buffer[-1] == 0x7E:
+                return buffer
+
+        raise SMAError("Incomplete PPP frame")
+
+    def _query(self, subtype, first, last) -> list[SMAResponse]:
+        """Send a request and collect all packets of the response."""
+        tag = self._next_tag() & 0x7FFF
+        self._send_6560(tag, 0x0200, subtype, first, last)
+
+        packets: list[SMAResponse] = []
+        stale = 0
+
+        while True:
+            pkt = self._recv_ppp_frame()
+            ppp = unescape_ppp(pkt[18:])
+
+            if crc16(ppp[:-2]) != u16(ppp[-2:]):
+                raise SMAError("PPP checksum mismatch")
+
+            resp = self._decode_6560(pkt)
+
+            if not packets and resp.tag != tag:
+                stale += 1
+                if stale > 10:
+                    raise SMAError("No response with matching packet id")
+                continue
+
+            if resp.error:
+                raise SMAResponseError(resp.error)
+
+            packets.append(resp)
+
+            if resp.pktcount == 0:
+                return packets
+
+    def _read_extended_values(self, wanted: set, values: dict) -> None:
+        """Read optional values; a failing group does not affect the others."""
+        for subtype, first, last, mapping in EXTENDED_QUERIES:
+            if not any(sensor in wanted for sensor, _ in mapping.values()):
+                continue
+
+            try:
+                self._ensure_session()
+                self._drain_stale_rfcomm()
+
+                for resp in self._query(subtype, first, last):
+                    count = resp.arg2 - resp.arg1 + 1
+
+                    for record in split_records(resp.extra, count):
+                        code = u32(record[0:4])
+                        lri = code & 0x00FFFF00
+                        target = mapping.get((lri, code & 0xFF)) or mapping.get(
+                            (lri, None)
+                        )
+
+                        if not target or target[0] not in wanted:
+                            continue
+
+                        sensor, scale = target
+
+                        if isinstance(scale, dict):
+                            value = scale.get(selected_status_tag(record))
+                        else:
+                            off = 16 if len(record) >= 20 else 8
+                            raw = u32(record[off : off + 4])
+                            if not is_valid_sma_value(raw):
+                                continue
+                            value = raw if scale == 1 else round(raw / scale, 3)
+
+                        if value is not None:
+                            values[sensor] = value
+
+            except SMAResponseError as err:
+                _LOGGER.debug("SMA value %08x not available: %s", first, err)
+            except Exception as err:
+                _LOGGER.debug("SMA optional read %08x failed: %s", first, err)
+                self._close()
+
+    def read_archive(self, command: int, start: int, end: int) -> list[tuple[int, int]]:
+        """Read stored total yield values between two unix timestamps."""
+        with self._lock:
+            try:
+                self._ensure_session()
+                self._drain_stale_rfcomm()
+                records = []
+                for resp in self._query(command, start, end):
+                    records.extend(parse_archive(resp.extra))
+                # Keep the session open: an immediate reconnect fails with
+                # "Resource busy".
+                return sorted(records)
+            except SMAResponseError:
+                raise
+            except Exception:
+                self._close()
+                raise
 
     def _request(self, subtype, first, last):
         extra = self._request_raw_extra(subtype, first, last)
@@ -722,6 +938,10 @@ class SMABluetoothClient:
                 pass
 
     def read_values(self, sensors=None):
+        with self._lock:
+            return self._read_values(sensors)
+
+    def _read_values(self, sensors=None):
         wanted = set(
             sensors
             or (
@@ -736,6 +956,16 @@ class SMABluetoothClient:
                 SENSOR_MPPT2_POWER,
                 SENSOR_DC_TOTAL_POWER,
                 SENSOR_GRID_FREQUENCY,
+                SENSOR_MPPT1_VOLTAGE,
+                SENSOR_MPPT2_VOLTAGE,
+                SENSOR_MPPT1_CURRENT,
+                SENSOR_MPPT2_CURRENT,
+                SENSOR_GRID_VOLTAGE,
+                SENSOR_GRID_CURRENT,
+                SENSOR_AC_POWER_L1,
+                SENSOR_MAX_AC_POWER,
+                SENSOR_DEVICE_STATUS,
+                SENSOR_GRID_RELAY,
             )
         )
 
@@ -894,6 +1124,8 @@ class SMABluetoothClient:
                         err,
                     )
                     self._close()
+
+            self._read_extended_values(wanted, values)
 
             # Keep the RFCOMM/PPP session open for testing.
             # Stale bytes are drained at the beginning of the next poll.

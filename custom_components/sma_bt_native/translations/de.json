@@ -15,7 +15,8 @@
       }
     },
     "error": {
-      "invalid_bt_address": "Die Bluetooth-Adresse ist ungültig. Beispiel: 00:80:25:16:38:CC"
+      "invalid_bt_address": "Die Bluetooth-Adresse ist ungültig. Beispiel: 00:80:25:16:38:CC",
+      "invalid_password": "Das Passwort darf 1 bis 12 Zeichen haben, ohne Umlaute und Sonderzeichen wie € oder §."
     },
     "abort": {
       "already_configured": "Dieser SMA Bluetooth Wechselrichter ist bereits eingerichtet."
@@ -30,6 +31,40 @@
           "energy_today_interval": "Tagesenergie Intervall in Sekunden",
           "energy_total_interval": "Gesamtenergie Intervall in Sekunden",
           "temperature_interval": "Temperatur Intervall in Sekunden"
+        }
+      }
+    }
+  },
+  "services": {
+    "read_archive": {
+      "name": "Wechselrichter-Archiv lesen",
+      "description": "Liest die gespeicherte Ertragshistorie. Importiert nichts.",
+      "fields": {
+        "date": {
+          "name": "Datum",
+          "description": "Tag bzw. beliebiger Tag des Monats."
+        },
+        "resolution": {
+          "name": "Auflösung",
+          "description": "day: 5-Minuten-Werte eines Tages. month: Tageswerte eines Monats."
+        }
+      }
+    },
+    "import_history": {
+      "name": "Ertragshistorie importieren",
+      "description": "Füllt die Statistik aus dem Wechselrichter-Archiv: stündlich, wo 5-Minuten-Werte vorhanden sind, davor täglich. Füllt auch Lücken.",
+      "fields": {
+        "start_date": {
+          "name": "Startdatum",
+          "description": "Erster Monat, der gelesen wird."
+        },
+        "dry_run": {
+          "name": "Probelauf",
+          "description": "Nur anzeigen, was importiert würde."
+        },
+        "days": {
+          "name": "Nur letzte Tage",
+          "description": "Ersetzt das Startdatum."
         }
       }
     }
