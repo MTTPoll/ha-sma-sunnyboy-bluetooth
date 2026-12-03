@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import PERCENTAGE, UnitOfEnergy, UnitOfPower, UnitOfTemperature, UnitOfTime, UnitOfFrequency
+from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfEnergy, UnitOfPower, UnitOfTemperature, UnitOfTime, UnitOfFrequency
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
@@ -20,8 +20,19 @@ from .const import (
     SENSOR_EFFICIENCY,
     SENSOR_TEMPERATURE,
     SENSOR_GRID_FREQUENCY,
+    SENSOR_MPPT1_VOLTAGE,
+    SENSOR_MPPT2_VOLTAGE,
+    SENSOR_MPPT1_CURRENT,
+    SENSOR_MPPT2_CURRENT,
+    SENSOR_GRID_VOLTAGE,
+    SENSOR_GRID_CURRENT,
+    SENSOR_AC_POWER_L1,
+    SENSOR_MAX_AC_POWER,
+    SENSOR_DEVICE_STATUS,
+    SENSOR_GRID_RELAY,
 )
 from .device import get_device_info
+from .protocol import DEVICE_STATUS_TAGS, GRID_RELAY_TAGS
 
 SENSORS = {
     SENSOR_AC_POWER: {
@@ -102,6 +113,78 @@ SENSORS = {
         "state_class": SensorStateClass.MEASUREMENT,
         "icon": "mdi:sine-wave",
     },
+    SENSOR_MPPT1_VOLTAGE: {
+        "name": "SMA MPPT1 Voltage",
+        "unit": UnitOfElectricPotential.VOLT,
+        "device_class": SensorDeviceClass.VOLTAGE,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "icon": None,
+    },
+    SENSOR_MPPT2_VOLTAGE: {
+        "name": "SMA MPPT2 Voltage",
+        "unit": UnitOfElectricPotential.VOLT,
+        "device_class": SensorDeviceClass.VOLTAGE,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "icon": None,
+    },
+    SENSOR_MPPT1_CURRENT: {
+        "name": "SMA MPPT1 Current",
+        "unit": UnitOfElectricCurrent.AMPERE,
+        "device_class": SensorDeviceClass.CURRENT,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "icon": None,
+    },
+    SENSOR_MPPT2_CURRENT: {
+        "name": "SMA MPPT2 Current",
+        "unit": UnitOfElectricCurrent.AMPERE,
+        "device_class": SensorDeviceClass.CURRENT,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "icon": None,
+    },
+    SENSOR_GRID_VOLTAGE: {
+        "name": "SMA Grid Voltage",
+        "unit": UnitOfElectricPotential.VOLT,
+        "device_class": SensorDeviceClass.VOLTAGE,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "icon": None,
+    },
+    SENSOR_GRID_CURRENT: {
+        "name": "SMA Grid Current",
+        "unit": UnitOfElectricCurrent.AMPERE,
+        "device_class": SensorDeviceClass.CURRENT,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "icon": None,
+    },
+    SENSOR_AC_POWER_L1: {
+        "name": "SMA AC Power L1",
+        "unit": UnitOfPower.WATT,
+        "device_class": SensorDeviceClass.POWER,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "icon": None,
+    },
+    SENSOR_MAX_AC_POWER: {
+        "name": "SMA Max AC Power",
+        "unit": UnitOfPower.WATT,
+        "device_class": SensorDeviceClass.POWER,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "icon": None,
+    },
+    SENSOR_DEVICE_STATUS: {
+        "name": "SMA Device Status",
+        "unit": None,
+        "device_class": SensorDeviceClass.ENUM,
+        "state_class": None,
+        "icon": "mdi:heart-pulse",
+        "options": list(DEVICE_STATUS_TAGS.values()),
+    },
+    SENSOR_GRID_RELAY: {
+        "name": "SMA Grid Relay",
+        "unit": None,
+        "device_class": SensorDeviceClass.ENUM,
+        "state_class": None,
+        "icon": "mdi:electric-switch",
+        "options": list(GRID_RELAY_TAGS.values()),
+    },
     SENSOR_STATUS: {
         "name": "SMA Status",
         "unit": None,
@@ -147,6 +230,7 @@ class SMABluetoothSensor(CoordinatorEntity, SensorEntity):
         self._attr_device_class = desc["device_class"]
         self._attr_state_class = desc["state_class"]
         self._attr_icon = desc["icon"]
+        self._attr_options = desc.get("options")
 
     @property
     def native_value(self):

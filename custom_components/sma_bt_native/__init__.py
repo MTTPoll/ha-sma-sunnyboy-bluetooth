@@ -40,8 +40,19 @@ from .const import (
     SENSOR_EFFICIENCY,
     SENSOR_TEMPERATURE,
     SENSOR_GRID_FREQUENCY,
+    SENSOR_MPPT1_VOLTAGE,
+    SENSOR_MPPT2_VOLTAGE,
+    SENSOR_MPPT1_CURRENT,
+    SENSOR_MPPT2_CURRENT,
+    SENSOR_GRID_VOLTAGE,
+    SENSOR_GRID_CURRENT,
+    SENSOR_AC_POWER_L1,
+    SENSOR_MAX_AC_POWER,
+    SENSOR_DEVICE_STATUS,
+    SENSOR_GRID_RELAY,
 )
 from .protocol import SMABluetoothClient
+from .services import async_register_services, async_remove_services
 from .bluetooth import extract_serial_from_name, read_device_name
 from .device import DEVICE_INFO_KEY
 
@@ -67,6 +78,16 @@ _READ_INTERVAL_KEYS = {
     SENSOR_MPPT2_POWER: CONF_MPPT_INTERVAL,
     SENSOR_DC_TOTAL_POWER: CONF_MPPT_INTERVAL,
     SENSOR_GRID_FREQUENCY: CONF_AC_INTERVAL,
+    SENSOR_MPPT1_VOLTAGE: CONF_MPPT_INTERVAL,
+    SENSOR_MPPT2_VOLTAGE: CONF_MPPT_INTERVAL,
+    SENSOR_MPPT1_CURRENT: CONF_MPPT_INTERVAL,
+    SENSOR_MPPT2_CURRENT: CONF_MPPT_INTERVAL,
+    SENSOR_GRID_VOLTAGE: CONF_AC_INTERVAL,
+    SENSOR_GRID_CURRENT: CONF_AC_INTERVAL,
+    SENSOR_AC_POWER_L1: CONF_AC_INTERVAL,
+    SENSOR_MAX_AC_POWER: CONF_ENERGY_TOTAL_INTERVAL,
+    SENSOR_DEVICE_STATUS: CONF_AC_INTERVAL,
+    SENSOR_GRID_RELAY: CONF_AC_INTERVAL,
 }
 
 _DEFAULT_INTERVALS = {
@@ -96,6 +117,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         SENSOR_MPPT2_POWER: None,
         SENSOR_DC_TOTAL_POWER: None,
         SENSOR_GRID_FREQUENCY: None,
+        SENSOR_MPPT1_VOLTAGE: None,
+        SENSOR_MPPT2_VOLTAGE: None,
+        SENSOR_MPPT1_CURRENT: None,
+        SENSOR_MPPT2_CURRENT: None,
+        SENSOR_GRID_VOLTAGE: None,
+        SENSOR_GRID_CURRENT: None,
+        SENSOR_AC_POWER_L1: None,
+        SENSOR_MAX_AC_POWER: None,
+        SENSOR_DEVICE_STATUS: None,
+        SENSOR_GRID_RELAY: None,
         SENSOR_EFFICIENCY: None,
         BINARY_SENSOR_CONNECTED: False,
         DEVICE_INFO_KEY: {},
@@ -113,6 +144,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         SENSOR_MPPT2_POWER: None,
         SENSOR_DC_TOTAL_POWER: None,
         SENSOR_GRID_FREQUENCY: None,
+        SENSOR_MPPT1_VOLTAGE: None,
+        SENSOR_MPPT2_VOLTAGE: None,
+        SENSOR_MPPT1_CURRENT: None,
+        SENSOR_MPPT2_CURRENT: None,
+        SENSOR_GRID_VOLTAGE: None,
+        SENSOR_GRID_CURRENT: None,
+        SENSOR_AC_POWER_L1: None,
+        SENSOR_MAX_AC_POWER: None,
+        SENSOR_DEVICE_STATUS: None,
+        SENSOR_GRID_RELAY: None,
     }
 
     last_success: datetime | None = None
@@ -328,6 +369,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    async_register_services(hass)
 
     async def _startup_sequence() -> None:
         if entry.entry_id not in hass.data.get(DOMAIN, {}):
@@ -380,5 +422,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await hass.async_add_executor_job(coordinator.sma_client.close)
 
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        if not hass.data[DOMAIN]:
+            async_remove_services(hass)
 
     return unload_ok

@@ -15,7 +15,8 @@
       }
     },
     "error": {
-      "invalid_bt_address": "The Bluetooth address is invalid. Example: 00:80:25:16:38:CC"
+      "invalid_bt_address": "The Bluetooth address is invalid. Example: 00:80:25:16:38:CC",
+      "invalid_password": "The password must have 1 to 12 ASCII characters."
     },
     "abort": {
       "already_configured": "This SMA Bluetooth inverter is already configured."
@@ -30,6 +31,40 @@
           "energy_today_interval": "Energy today interval in seconds",
           "energy_total_interval": "Energy total interval in seconds",
           "temperature_interval": "Temperature interval in seconds"
+        }
+      }
+    }
+  },
+  "services": {
+    "read_archive": {
+      "name": "Read inverter archive",
+      "description": "Reads the stored yield history. Does not import anything.",
+      "fields": {
+        "date": {
+          "name": "Date",
+          "description": "Day, or any day of the month."
+        },
+        "resolution": {
+          "name": "Resolution",
+          "description": "day: 5 minute values of one day. month: daily values of one month."
+        }
+      }
+    },
+    "import_history": {
+      "name": "Import yield history",
+      "description": "Fills the statistics from the inverter archive: hourly where 5 minute values exist, daily before that. Also fills gaps.",
+      "fields": {
+        "start_date": {
+          "name": "Start date",
+          "description": "First month to read."
+        },
+        "dry_run": {
+          "name": "Dry run",
+          "description": "Only show what would be imported."
+        },
+        "days": {
+          "name": "Last days only",
+          "description": "Overrides the start date."
         }
       }
     }
